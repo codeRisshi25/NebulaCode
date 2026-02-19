@@ -1,5 +1,5 @@
 import OpenAI from "openai";
-import {readFile} from 'fs';
+import { readFileSync } from "fs";
 
 async function main() {
   const [, , flag, prompt] = process.argv;
@@ -47,20 +47,15 @@ async function main() {
     throw new Error("no choices in response");
   }
 
-  const message = response.choices[0].message.content;
-
-  if(response.choice[0].tool_calls) {
-    const tool = response.choice[0].tool_calls[0];
+  if (response.choices[0].message.tool_calls) {
+    const tool = response.choices[0].message.tool_calls[0];
     const toolName = tool.function.name;
-    const args = tool.function.arguments;
-
-    var fileBuffer = await readFile(args.file_path);
-
+    const args = JSON.parse(tool.function.arguments);
+    var fileBuffer = readFileSync(args.file_path, "utf-8");
+    console.log(fileBuffer);
+  } else {
+    console.log(response.choices[0].message.content);
   }
-
-  // TODO: Uncomment the lines below to pass the first stage
-  console.log(message);
-  console.log(fileBuffer);
 }
 
 main();
