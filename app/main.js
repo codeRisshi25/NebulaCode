@@ -94,11 +94,12 @@ async function main() {
           });
         }
         if (toolName == "Write") {
-          const content = JSON.parse(tool.function.content);
+          const content = args.content;
           writeFileSync(args.file_path, content);
           msgHistory.push({
             role: "tool",
             tool_call_id: tool.id,
+            content: "Successfully wrote the file",
           });
         }
       }
