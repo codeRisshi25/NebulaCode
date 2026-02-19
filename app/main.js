@@ -1,11 +1,12 @@
 import OpenAI from "openai";
-import { readFileSync, writeFileSync } from "fs";
+import { readFile, writeFile } from "fs/promises";
 import { exec } from "child_process";
+import { promisify } from "util";
 
+const execAsync = promisify(exec);
 const msgHistory = [];
 
 async function main() {
-  // INITIAL SETUP
   const [, , flag, prompt] = process.argv;
   const apiKey = process.env.OPENROUTER_API_KEY;
   const baseURL =
@@ -23,9 +24,8 @@ async function main() {
     baseURL: baseURL,
   });
 
-  //------------------------------------------------------------------
-
   msgHistory.push({ role: "user", content: prompt });
+
   while (true) {
     const response = await client.chat.completions.create({
       model: "anthropic/claude-haiku-4.5",
@@ -89,66 +89,59 @@ async function main() {
       ],
     });
 
-    //! If choices empty just call an error
     if (!response.choices || response.choices.length === 0) {
       throw new Error("no choices in response");
     }
 
-    // Add the assistant's response to message history first
     const assistantMessage = response.choices[0].message;
     msgHistory.push(assistantMessage);
 
-    let fileBuffer;
-    if (assistantMessage.tool_calls) {
-      for (const tool of response.choices[0].message.tool_calls) {
-        const toolName = tool.function.name;
-        const args = JSON.parse(tool.function.arguments);
-        if (toolName == "Read") {
-          fileBuffer = readFileSync(args.file_path, "utf-8");
-          msgHistory.push({
-            role: "tool",
-            tool_call_id: tool.id,
-            content: fileBuffer,
-          });
-        }
-        if (toolName == "Write") {
-          const content = args.content;
-          writeFileSync(args.file_path, content);
-          msgHistory.push({
-            role: "tool",
-            tool_call_id: tool.id,
-            content: "Successfully wrote the file",
-          });
-        }
-        if (toolName == "Bash") {
-          const command = args.command;
-          console.log(command)
-          exec(command, (err, stdout, stderr) => {
-            if (err) {
-              console.log(err);
-              msgHistory.push({
-                role: "tool",
-                tool_call_id: tool.id,
-                content: err,
-              });
-            }
-            msgHistory.push({
-              role: "tool",
-              tool_call_id: tool.id,
-              stdout,
-              stderr,
-            });
-          });
-          msgHistory.push({
-            role: "tool",
-            tool_call_id: tool.id,
-            content: "Successfully wrote the file",
-          });
-        }
+    if (!assistantMessage.tool_calls || assistantMessage.tool_calls.length === 0) {
+      // No tool calls — print final response and exit
+      if (assistantMessage.content) {
+        console.log(assistantMessage.content);
       }
-    } else {
-      console.log(response.choices[0].message.content);
       break;
+    }
+
+    // Process each tool call
+    for (const tool of assistantMessage.tool_calls) {
+      const toolName = tool.function.name;
+      let args;
+      try {
+        args =
+          typeof tool.function.arguments === "string"
+            ? JSON.parse(tool.function.arguments)
+            : tool.function.arguments;
+      } catch (e) {
+        msgHistory.push({
+          role: "tool",
+          tool_call_id: tool.id,
+          content: `Error parsing arguments: ${e.message}`,
+        });
+        continue;
+      }
+
+      let toolResult = "";
+      try {
+        if (toolName === "Read") {
+          toolResult = await readFile(args.file_path, "utf-8");
+        } else if (toolName === "Write") {
+          await writeFile(args.file_path, args.content);
+          toolResult = "Successfully wrote the file";
+        } else if (toolName === "Bash") {
+          const { stdout, stderr } = await execAsync(args.command);
+          toolResult = stdout || stderr || "Command executed";
+        }
+      } catch (error) {
+        toolResult = `Error: ${error.message}`;
+      }
+
+      msgHistory.push({
+        role: "tool",
+        tool_call_id: tool.id,
+        content: toolResult,
+      });
     }
   }
 }
