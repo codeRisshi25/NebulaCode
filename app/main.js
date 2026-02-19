@@ -1,5 +1,5 @@
 import OpenAI from "openai";
-import {readFile} from fs;
+import {readFile} from 'fs';
 
 async function main() {
   const [, , flag, prompt] = process.argv;
