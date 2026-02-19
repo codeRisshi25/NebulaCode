@@ -1,7 +1,10 @@
 import OpenAI from "openai";
 import { readFileSync } from "fs";
 
+const msgHistory = [];
+
 async function main() {
+  // INITIAL SETUP
   const [, , flag, prompt] = process.argv;
   const apiKey = process.env.OPENROUTER_API_KEY;
   const baseURL =
@@ -19,42 +22,54 @@ async function main() {
     baseURL: baseURL,
   });
 
-  const response = await client.chat.completions.create({
-    model: "anthropic/claude-haiku-4.5",
-    messages: [{ role: "user", content: prompt }],
-    tools: [
-      {
-        type: "function",
-        function: {
-          name: "Read",
-          description: "Read and return the contents of a file",
-          parameters: {
-            type: "object",
-            properties: {
-              file_path: {
-                type: "string",
-                description: "The path to the file to read",
+  //------------------------------------------------------------------
+
+  while (true) {
+    msgHistory.push({ role: "user", content: prompt });
+
+    const response = await client.chat.completions.create({
+      model: "anthropic/claude-haiku-4.5",
+      messages: msgHistory,
+      tools: [
+        {
+          type: "function",
+          function: {
+            name: "Read",
+            description: "Read and return the contents of a file",
+            parameters: {
+              type: "object",
+              properties: {
+                file_path: {
+                  type: "string",
+                  description: "The path to the file to read",
+                },
               },
+              required: ["file_path"],
             },
-            required: ["file_path"],
           },
         },
-      },
-    ],
-  });
+      ],
+    });
 
-  if (!response.choices || response.choices.length === 0) {
-    throw new Error("no choices in response");
-  }
+    //! If choices empty just call an error
+    if (!response.choices || response.choices.length === 0) {
+      throw new Error("no choices in response");
+    }
 
-  if (response.choices[0].message.tool_calls) {
-    const tool = response.choices[0].message.tool_calls[0];
-    const toolName = tool.function.name;
-    const args = JSON.parse(tool.function.arguments);
-    var fileBuffer = readFileSync(args.file_path, "utf-8");
-    console.log(fileBuffer);
-  } else {
-    console.log(response.choices[0].message.content);
+    let fileBuffer;
+    if (response.choices[0].message.tool_calls) {
+      for (tools of response.choices[0].message.tool_call) {
+        const toolName = tool.function.name;
+        const args = JSON.parse(tool.function.arguments);
+        if (toolName == "Read")
+          fileBuffer = readFileSync(args.file_path, "utf-8");
+        console.log(fileBuffer);
+        msgHistory.push(fileBuffer);
+      }
+    } else {
+      console.log(response.choices[0].message.content);
+      break;
+    }
   }
 }
 
