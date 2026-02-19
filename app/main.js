@@ -122,6 +122,7 @@ async function main() {
         }
         if (toolName == "Bash") {
           const command = args.command;
+          console.log(command)
           exec(command, (err, stdout, stderr) => {
             if (err) {
               console.log(err);
