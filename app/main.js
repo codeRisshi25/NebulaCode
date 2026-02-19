@@ -24,9 +24,8 @@ async function main() {
 
   //------------------------------------------------------------------
 
+  msgHistory.push({ role: "user", content: prompt });
   while (true) {
-    msgHistory.push({ role: "user", content: prompt });
-
     const response = await client.chat.completions.create({
       model: "anthropic/claude-haiku-4.5",
       messages: msgHistory,
@@ -56,15 +55,22 @@ async function main() {
       throw new Error("no choices in response");
     }
 
+    // Add the assistant's response to message history first
+    const assistantMessage = response.choices[0].message;
+    msgHistory.push(assistantMessage);
+
     let fileBuffer;
-    if (response.choices[0].message.tool_calls) {
-      for (tools of response.choices[0].message.tool_call) {
+    if (assistantMessage.tool_calls) {
+      for (const tool of response.choices[0].message.tool_calls) {
         const toolName = tool.function.name;
         const args = JSON.parse(tool.function.arguments);
         if (toolName == "Read")
           fileBuffer = readFileSync(args.file_path, "utf-8");
-        console.log(fileBuffer);
-        msgHistory.push(fileBuffer);
+        msgHistory.push({
+          role: "tool",
+          tool_call_id: tool.id,
+          content: fileBuffer,
+        });
       }
     } else {
       console.log(response.choices[0].message.content);
