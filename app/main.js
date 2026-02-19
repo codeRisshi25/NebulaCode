@@ -1,5 +1,6 @@
 import OpenAI from "openai";
 import { readFileSync, writeFileSync } from "fs";
+import { exec } from "child_process";
 
 const msgHistory = [];
 
@@ -68,6 +69,23 @@ async function main() {
             },
           },
         },
+        {
+          type: "function",
+          function: {
+            name: "Bash",
+            description: "Execute a shell command",
+            parameters: {
+              type: "object",
+              required: ["command"],
+              properties: {
+                command: {
+                  type: "string",
+                  description: "The command to execute",
+                },
+              },
+            },
+          },
+        },
       ],
     });
 
@@ -96,6 +114,30 @@ async function main() {
         if (toolName == "Write") {
           const content = args.content;
           writeFileSync(args.file_path, content);
+          msgHistory.push({
+            role: "tool",
+            tool_call_id: tool.id,
+            content: "Successfully wrote the file",
+          });
+        }
+        if (toolName == "Bash") {
+          const command = args.command;
+          exec(command, (err, stdout, stderr) => {
+            if (err) {
+              console.log(err);
+              msgHistory.push({
+                role: "tool",
+                tool_call_id: tool.id,
+                content: err,
+              });
+            }
+            msgHistory.push({
+              role: "tool",
+              tool_call_id: tool.id,
+              stdout,
+              stderr,
+            });
+          });
           msgHistory.push({
             role: "tool",
             tool_call_id: tool.id,
